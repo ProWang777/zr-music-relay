@@ -12,19 +12,24 @@
 <script>
 // YouTube player relay for a FiveM phone (NUI). YouTube refuses embeds whose referrer is not a real website
 // (error 153), and a FiveM NUI page is https://cfx-nui-<resource>. This page lives on a real HTTPS address,
-// holds the player and talks to its parent NUI page with postMessage. Only a cfx-nui-* parent is accepted.
+// holds the player and talks to its parent NUI page with postMessage.
 (function () {
     'use strict';
     var q = new URLSearchParams(location.search);
     var id = q.get('v') || '';
     var start = Math.max(0, parseInt(q.get('start') || '0', 10) || 0);
     var parentOrigin = q.get('o') || '';
-    var OK_ORIGIN = /^https:\/\/cfx-nui-[A-Za-z0-9_.-]{1,64}$/;
-    if (!/^[A-Za-z0-9_-]{11}$/.test(id) || !OK_ORIGIN.test(parentOrigin) || window.parent === window) return;
+    // no origin gate: inside FiveM the NUI page's origin is not always https://cfx-nui-* (it can be nui://).
+    // Commands are only taken from our own parent window (see the message listener).
+    if (!/^[A-Za-z0-9_-]{11}$/.test(id) || window.parent === window) return;
 
     // '*': the NUI page's origin as seen here may not equal the ?o= value (FiveM nests NUI frames), and a mismatch
     // drops the message silently. What we send is harmless (ready / state / time / title); the parent checks our origin.
     function send(msg) { msg.zr = 'mu'; try { window.parent.postMessage(msg, '*'); } catch (e) { /* gone */ } }
+
+    var anc = '';
+    try { anc = Array.prototype.join.call(location.ancestorOrigins || [], ' ') || document.referrer || ''; } catch (e) { /* none */ }
+    send({ ev: 'hello', o: String(parentOrigin).slice(0, 80), anc: String(anc).slice(0, 160) });
 
     var player = null, ready = false;
     window.onYouTubeIframeAPIReady = function () {
