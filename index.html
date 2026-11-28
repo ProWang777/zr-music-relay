@@ -22,7 +22,9 @@
     var OK_ORIGIN = /^https:\/\/cfx-nui-[A-Za-z0-9_.-]{1,64}$/;
     if (!/^[A-Za-z0-9_-]{11}$/.test(id) || !OK_ORIGIN.test(parentOrigin) || window.parent === window) return;
 
-    function send(msg) { msg.zr = 'mu'; try { window.parent.postMessage(msg, parentOrigin); } catch (e) { /* gone */ } }
+    // '*': the NUI page's origin as seen here may not equal the ?o= value (FiveM nests NUI frames), and a mismatch
+    // drops the message silently. What we send is harmless (ready / state / time / title); the parent checks our origin.
+    function send(msg) { msg.zr = 'mu'; try { window.parent.postMessage(msg, '*'); } catch (e) { /* gone */ } }
 
     var player = null, ready = false;
     window.onYouTubeIframeAPIReady = function () {
@@ -50,7 +52,7 @@
     setInterval(tick, 500);
 
     window.addEventListener('message', function (e) {
-        if (e.source !== window.parent || e.origin !== parentOrigin) return;
+        if (e.source !== window.parent) return; // only our own parent (the phone) controls the player
         var m = e.data;
         if (!m || m.zr !== 'mu' || !ready) return;
         try {
