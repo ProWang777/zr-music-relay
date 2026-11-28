@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Music relay</title>
+<style>html,body{margin:0;background:#000;overflow:hidden}#p{width:200px;height:200px}</style>
+</head>
+<body>
+<div id="p"></div>
+<script>
+// YouTube player relay for a FiveM phone (NUI). YouTube refuses embeds whose referrer is not a real website
+// (error 153), and a FiveM NUI page is https://cfx-nui-<resource>. This page lives on a real HTTPS address,
+// holds the player and talks to its parent NUI page with postMessage. Only a cfx-nui-* parent is accepted.
+(function () {
+    'use strict';
+    var q = new URLSearchParams(location.search);
+    var id = q.get('v') || '';
+    var start = Math.max(0, parseInt(q.get('start') || '0', 10) || 0);
+    var parentOrigin = q.get('o') || '';
+    var OK_ORIGIN = /^https:\/\/cfx-nui-[A-Za-z0-9_.-]{1,64}$/;
+    if (!/^[A-Za-z0-9_-]{11}$/.test(id) || !OK_ORIGIN.test(parentOrigin) || window.parent === window) return;
+
+    function send(msg) { msg.zr = 'mu'; try { window.parent.postMessage(msg, parentOrigin); } catch (e) { /* gone */ } }
+
+    var player = null, ready = false;
+    window.onYouTubeIframeAPIReady = function () {
+        player = new YT.Player('p', {
+            width: 200, height: 200, videoId: id,
+            playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, playsinline: 1, rel: 0, start: start },
+            events: {
+                onReady: function () { ready = true; send({ ev: 'ready' }); tick(); },
+                onStateChange: function (ev) {
+                    send({ ev: 'state', s: ev.data });
+                    if (ev.data === 1) meta();
+                    tick();
+                },
+                onError: function (ev) { send({ ev: 'error', code: ev.data }); },
+            },
+        });
+    };
+    function meta() {
+        try { var d = player.getVideoData(); if (d && d.title) send({ ev: 'meta', title: String(d.title).slice(0, 200), artist: String(d.author || '').slice(0, 100), live: !!d.isLive }); } catch (e) { /* not ready */ }
+    }
+    function tick() {
+        if (!ready) return;
+        try { send({ ev: 'tick', t: (player.getCurrentTime() || 0) * 1000, d: (player.getDuration() || 0) * 1000, p: player.getPlayerState() === 1 }); } catch (e) { /* not ready */ }
+    }
+    setInterval(tick, 500);
+
+    window.addEventListener('message', function (e) {
+        if (e.source !== window.parent || e.origin !== parentOrigin) return;
+        var m = e.data;
+        if (!m || m.zr !== 'mu' || !ready) return;
+        try {
+            if (m.cmd === 'play') player.playVideo();
+            else if (m.cmd === 'pause') player.pauseVideo();
+            else if (m.cmd === 'seek') { var s = Number(m.ms) / 1000; if (isFinite(s) && s >= 0) player.seekTo(s, true); }
+            else if (m.cmd === 'vol') {
+                var v = Number(m.v);
+                if (!(v > 0.001)) player.mute(); else { player.unMute(); player.setVolume(Math.max(1, Math.min(100, Math.round(v * 100)))); }
+            }
+            else if (m.cmd === 'stop') player.stopVideo();
+        } catch (err) { /* ignore */ }
+        tick();
+    });
+
+    var s = document.createElement('script');
+    s.src = 'https://www.youtube.com/iframe_api';
+    s.onerror = function () { send({ ev: 'error', code: 'load' }); };
+    document.head.appendChild(s);
+})();
+</script>
+</body>
+</html>
